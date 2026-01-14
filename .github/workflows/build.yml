@@ -23,10 +23,14 @@ jobs:
         bash <(curl -s "https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman") -S
         cd ..
 
-    - name: Clone Kernel Source (Synt4x93 Android 15)
+    - name: Clone Kernel Source
       run: |
-        # Mengambil source S9 untuk AOSP 15
-        git clone --depth=1 -b 15 https://github.com/Synt4x93/android_kernel_samsung_exynos9810.git source
+        # Kita pakai repo EurekA yang lebih standar buat AOSP S9
+        git clone --depth=1 https://github.com/eureka-development/Android_kernel_samsung_exynos9810.git source
+        cd source
+        # Kita cek branch yang tersedia biar gak Error 128 lagi
+        git branch -a
+        
 
     - name: Install KernelSU
       run: |
@@ -78,17 +82,16 @@ jobs:
           CROSS_COMPILE_ARM32=arm-linux-androideabi- \
           LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
 
+
     - name: Repack AnyKernel3
       run: |
-        # Clone AnyKernel3 khusus Exynos 9810
-        git clone https://github.com/Synt4x93/AnyKernel3.git -b 15 AnyKernel3
-        
-        # Pindahkan Image.gz hasil build
+        git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
         cp source/out/arch/arm64/boot/Image.gz AnyKernel3/
-        
-        # Zip hasilnya
         cd AnyKernel3
+        # Sesuaikan config AK3 buat S9
+        sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel.sh
         zip -r9 ../Kernel-S9-KSU-Build.zip * -x .git README.md *placeholder
+        
 
     - name: Upload Kernel Zip
       uses: actions/upload-artifact@v4
