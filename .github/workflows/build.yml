@@ -1,0 +1,98 @@
+name: Build Kernel S9 Exynos KSU
+
+on:
+  workflow_dispatch: # Biar bisa diklik manual tombol run-nya
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-22.04
+    
+    steps:
+    - name: Checkout Repo
+      uses: actions/checkout@v3
+
+    - name: Install Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y git-core gnupg flex bison build-essential zip curl zlib1g-dev gcc-multilib g++-multilib libc6-dev-i386 lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z1-dev libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig bc
+
+    - name: Download Toolchain (Neutron Clang)
+      run: |
+        mkdir -p clang
+        cd clang
+        bash <(curl -s "https://raw.githubusercontent.com/Neutron-Toolchains/antman/main/antman") -S
+        cd ..
+
+    - name: Clone Kernel Source (Synt4x93 Android 15)
+      run: |
+        # Mengambil source S9 untuk AOSP 15
+        git clone --depth=1 -b 15 https://github.com/Synt4x93/android_kernel_samsung_exynos9810.git source
+
+    - name: Install KernelSU
+      run: |
+        cd source
+        # Inject script KernelSU
+        curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -
+
+    - name: Auto-Edit Config (KSU ON & Samsung Security OFF)
+      run: |
+        cd source
+        # Tentukan nama config (biasanya exynos9810_lineageos_defconfig untuk AOSP)
+        export CONFIG_FILE=arch/arm64/configs/exynos9810_lineageos_defconfig
+        
+        # 1. Aktifkan KPROBES & KSU
+        echo "CONFIG_KPROBES=y" >> $CONFIG_FILE
+        echo "CONFIG_HAVE_KPROBES=y" >> $CONFIG_FILE
+        echo "CONFIG_KPROBE_EVENTS=y" >> $CONFIG_FILE
+        echo "CONFIG_KSU=y" >> $CONFIG_FILE
+        
+        # 2. Matikan Security Samsung (Biar ga bootloop)
+        # Kita pakai sed untuk mencari dan mematikan fitur ini
+        sed -i 's/CONFIG_RKP_CFP=y/CONFIG_RKP_CFP=n/g' $CONFIG_FILE
+        sed -i 's/CONFIG_RKP_NS_PROT=y/CONFIG_RKP_NS_PROT=n/g' $CONFIG_FILE
+        sed -i 's/CONFIG_KNOX_KAP=y/CONFIG_KNOX_KAP=n/g' $CONFIG_FILE
+        sed -i 's/CONFIG_TIMA=y/CONFIG_TIMA=n/g' $CONFIG_FILE
+        sed -i 's/CONFIG_SECURITY_DEFEX=y/CONFIG_SECURITY_DEFEX=n/g' $CONFIG_FILE
+        
+        echo "Config edited successfully!"
+
+    - name: Compile Kernel
+      run: |
+        cd source
+        export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+        export ARCH=arm64
+        export SUBARCH=arm64
+        
+        # Bersihkan build lama
+        make clean && make mrproper
+        
+        # Load Config
+        make exynos9810_lineageos_defconfig
+        
+        # Mulai Build
+        make -j$(nproc --all) \
+          O=out \
+          CC=clang \
+          CLANG_TRIPLE=aarch64-linux-gnu- \
+          CROSS_COMPILE=aarch64-linux-android- \
+          CROSS_COMPILE_ARM32=arm-linux-androideabi- \
+          LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip
+
+    - name: Repack AnyKernel3
+      run: |
+        # Clone AnyKernel3 khusus Exynos 9810
+        git clone https://github.com/Synt4x93/AnyKernel3.git -b 15 AnyKernel3
+        
+        # Pindahkan Image.gz hasil build
+        cp source/out/arch/arm64/boot/Image.gz AnyKernel3/
+        
+        # Zip hasilnya
+        cd AnyKernel3
+        zip -r9 ../Kernel-S9-KSU-Build.zip * -x .git README.md *placeholder
+
+    - name: Upload Kernel Zip
+      uses: actions/upload-artifact@v4
+      with:
+        name: Kernel-S9-KSU
+        path: Kernel-S9-KSU-Build.zip
+        
